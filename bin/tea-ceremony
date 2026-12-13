@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Tea Ceremony Protocol CLI (simulation only; see SPEC.md).
+
+Usage:
+  bin/tea-ceremony demo [--scenario X] [--policy Y] [--seed N]
+  bin/tea-ceremony sim  [--scenario X] [--policy Y] [--seed N] [--json]
+  bin/tea-ceremony bench [--output PATH]
+
+Exit: 0 ok / 2 usage-or-refusal (including absent core) / 1 error.
+Without the real tea.core every subcommand refuses; nothing is fabricated.
+"""
+import argparse
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SCENARIOS = ("normal", "bot_flood", "patient_bots", "legit_flash",
+             "jittery_legit")
+POLICIES = ("ceremony", "instant", "pow", "rate_limit")
+
+
+class CoreAbsent(Exception):
+    pass
+
+
+def load_core():
+    if not (ROOT / "tea" / "core.py").is_file():
+        raise CoreAbsent(
+            "tea/core.py not found; refusing to run without the real "
+            "core (results are never fabricated)")
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from tea import core  # noqa: PLC0415 - deliberate late import
+    return core
+
+
+def load_bench():
+    path = ROOT / "bench" / "bench.py"
+    spec = importlib.util.spec_from_file_location("tea_bench", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def summarise(scenario, policy, seed, metrics):
+    lines = [
+        f"scenario={scenario} policy={policy} seed={seed} "
+        f"(simulation only)",
+        f"guests: {metrics.get('total')} "
+        f"(legit {metrics.get('legit_total')}, "
+        f"bots {metrics.get('bot_total')})",
+        f"admitted: legit {metrics.get('legit_admitted')} "
+        f"({metrics.get('legit_rate', 0.0):.1%}), "
+        f"bots {metrics.get('bot_admitted')} "
+        f"({metrics.get('bot_rate', 0.0):.1%}); "
+        f"bot share of admitted "
+        f"{metrics.get('bot_share_admitted', 0.0):.1%}",
+        f"abandoned: legit {metrics.get('legit_abandoned')}, "
+        f"bots {metrics.get('bot_abandoned')}; "
+        f"temperature-window retries {metrics.get('retries')}",
+        f"legit latency: mean {metrics.get('mean_legit_latency')} ticks, "
+        f"p95 {metrics.get('p95_legit_latency')} ticks; "
+        f"mean bot latency {metrics.get('mean_bot_latency')} ticks",
+        f"host: busy {metrics.get('host_busy_ticks')} seat-ticks, "
+        f"utilisation {metrics.get('utilisation', 0.0):.1%}, "
+        f"makespan {metrics.get('makespan')} ticks",
+    ]
+    return "\n".join(lines)
+
+
+def cmd_demo(core, args):
+    print("Tea Ceremony Protocol — a slow ritual handshake instead of an "
+          "instant hello.")
+    print("Simulation only, borrowed shape; no claim about any real "
+          "ceremony (see SPEC.md).")
+    print()
+    print("Ceremony steps, in order:")
+    for index, step in enumerate(core.ceremony_steps(), start=1):
+        print(f"  {index}. {step['name']} ({step['ticks']} ticks) — "
+              f"{step['purpose']}")
+    print()
+    guests = core.generate_workload(args.scenario, seed=args.seed)
+    metrics = core.simulate(args.policy, guests)
+    print(summarise(args.scenario, args.policy, args.seed, metrics))
+    return 0
+
+
+def cmd_sim(core, args):
+    guests = core.generate_workload(args.scenario, seed=args.seed)
+    metrics = core.simulate(args.policy, guests)
+    if args.json:
+        print(json.dumps({
+            "scenario": args.scenario,
+            "policy": args.policy,
+            "seed": args.seed,
+            "metrics": metrics,
+        }, indent=2))
+    else:
+        print(summarise(args.scenario, args.policy, args.seed, metrics))
+    return 0
+
+
+def cmd_bench(args):
+    bench = load_bench()
+    argv = ["--output", args.output] if args.output else []
+    return bench.main(argv)
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        prog="tea-ceremony",
+        description="Tea Ceremony Protocol CLI (simulation only). "
+                    "Exit 0 ok / 2 usage-or-refusal / 1 error.")
+    sub = parser.add_subparsers(dest="command")
+
+    for name, help_text in (
+            ("demo", "walk through the ceremony steps, then one run"),
+            ("sim", "run one scenario/policy/seed and report metrics")):
+        p = sub.add_parser(name, help=help_text)
+        p.add_argument("--scenario", choices=SCENARIOS, default="normal")
+        p.add_argument("--policy", choices=POLICIES, default="ceremony")
+        p.add_argument("--seed", type=int, default=42)
+        if name == "sim":
+            p.add_argument("--json", action="store_true",
+                           help="emit metrics as JSON")
+
+    p = sub.add_parser(
+        "bench",
+        help="all scenarios x policies x seeds 42..46 -> "
+             "bench/results.json")
+    p.add_argument("--output", default=None,
+                   help="where to write results "
+                        "(default: bench/results.json)")
+    return parser
+
+
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)  # argparse exits 2 on usage errors
+    if not args.command:
+        parser.print_usage(sys.stderr)
+        return 2
+    try:
+        if args.command == "bench":
+            return cmd_bench(args)
+        core = load_core()
+        if args.command == "demo":
+            return cmd_demo(core, args)
+        return cmd_sim(core, args)
+    except CoreAbsent as exc:
+        print(f"refusal: {exc}", file=sys.stderr)
+        return 2
+    except Exception as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
