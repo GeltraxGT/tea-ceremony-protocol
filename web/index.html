@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tea Ceremony Protocol — in-browser simulation</title>
+<meta name="description" content="A ritual handshake as anti-abuse friction: an in-browser simulation comparing ceremony, instant and proof-of-work admission policies under a guest queue and a bot flood.">
+<link rel="icon" href="data:,">
+<style>
+  :root{
+    --paper:#f7f2e7; --card:#fffdf6; --ink:#26312a; --muted:#5d6a60;
+    --tea:#2e5e4e; --tea-soft:#dcebe2; --clay:#b4663a; --clay-soft:#f3e0d2;
+    --amber:#a86a12; --amber-soft:#f6e8c8; --line:#ddd2bd; --focus:#1a6fb5;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);
+    font-family:Georgia,"Times New Roman",serif;line-height:1.5}
+  .wrap{max-width:1080px;margin:0 auto;padding:24px 18px 56px}
+  header h1{font-size:2rem;margin:0 0 4px;font-weight:600;letter-spacing:.01em}
+  header p.lede{margin:0 0 6px;color:var(--muted);max-width:72ch}
+  .sim-label{display:inline-block;background:var(--tea);color:#fff;border-radius:999px;
+    padding:2px 12px;font-size:.85rem;font-family:system-ui,sans-serif;font-weight:600}
+  .respect{color:var(--muted);font-size:.95rem;max-width:78ch}
+  section.card{background:var(--card);border:1px solid var(--line);border-radius:14px;
+    padding:16px 18px;margin:16px 0}
+  h2{font-size:1.15rem;margin:0 0 10px}
+  .controls{display:flex;flex-wrap:wrap;gap:18px 28px;align-items:flex-end}
+  .ctl label,.ctl .ctl-label{display:block;font-family:system-ui,sans-serif;font-size:.8rem;
+    font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .seg button{appearance:none;border:0;background:var(--card);color:var(--ink);
+    font-family:system-ui,sans-serif;font-size:.95rem;padding:8px 14px;cursor:pointer}
+  .seg button + button{border-left:1px solid var(--line)}
+  .seg button[aria-pressed="true"]{background:var(--tea);color:#fff;font-weight:700}
+  .seg button:hover{background:var(--tea-soft)}
+  .seg button[aria-pressed="true"]:hover{background:var(--tea)}
+  button.action{appearance:none;border:1px solid var(--tea);background:var(--card);color:var(--tea);
+    font-family:system-ui,sans-serif;font-size:.95rem;font-weight:600;border-radius:10px;
+    padding:8px 16px;cursor:pointer}
+  button.action:hover{background:var(--tea-soft)}
+  button:focus-visible,input:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+  .check{display:flex;align-items:center;gap:8px;font-family:system-ui,sans-serif;font-size:.95rem;
+    padding-bottom:8px;cursor:pointer}
+  .check input{width:18px;height:18px;accent-color:var(--tea)}
+  .keys{color:var(--muted);font-size:.9rem;margin:10px 0 0}
+  kbd{font-family:ui-monospace,monospace;background:#efe7d3;border:1px solid var(--line);
+    border-bottom-width:2px;border-radius:5px;padding:0 6px;font-size:.85em}
+  .scene-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(240px,1fr);gap:20px}
+  @media (max-width:760px){.scene-grid{grid-template-columns:1fr}}
+  svg.scene{width:100%;height:auto;display:block;background:#fbf7ec;border:1px solid var(--line);
+    border-radius:12px}
+  .status-words{font-size:1.05rem;margin:12px 0 0;min-height:1.6em}
+  ol.steps{list-style:none;margin:0;padding:0;counter-reset:step}
+  ol.steps li{border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:0 0 8px;
+    background:#fff;opacity:.55}
+  ol.steps li .step-name{font-weight:700}
+  ol.steps li .step-why{display:block;color:var(--muted);font-size:.9rem}
+  ol.steps li.active{opacity:1;border-color:var(--tea);background:var(--tea-soft)}
+  ol.steps li.done{opacity:.85}
+  ol.steps li.done .step-name::after{content:" — done";color:var(--tea);font-weight:400;font-size:.9em}
+  .gauge{margin-top:14px}
+  .gauge .gauge-label{font-family:system-ui,sans-serif;font-size:.85rem;font-weight:700;
+    letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+  .gauge-track{position:relative;height:22px;background:#efe7d3;border:1px solid var(--line);
+    border-radius:8px;margin-top:6px}
+  .gauge-window{position:absolute;top:0;bottom:0;background:var(--tea);opacity:.35;border-radius:4px}
+  .gauge-needle{position:absolute;top:-4px;bottom:-4px;width:4px;background:var(--clay);
+    border-radius:2px;transform:translateX(-2px)}
+  .gauge-scale{display:flex;justify-content:space-between;color:var(--muted);font-size:.85rem;
+    font-family:system-ui,sans-serif;margin-top:4px}
+  .queue-chips{display:flex;flex-wrap:wrap;gap:5px;min-height:26px;align-items:center}
+  .chip{width:18px;height:18px;display:inline-block}
+  .chip.guest{border-radius:50%;background:var(--tea)}
+  .chip.bot{border-radius:4px;background:var(--amber)}
+  .legend{font-family:system-ui,sans-serif;font-size:.9rem;color:var(--muted);margin:8px 0 0}
+  .legend .chip{width:13px;height:13px;vertical-align:-2px;margin:0 4px 0 12px}
+  .legend .chip:first-child{margin-left:0}
+  .seats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+  .seat{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;
+    font-family:system-ui,sans-serif;font-size:.9rem}
+  .seat.empty{color:var(--muted);background:#fbf7ec}
+  .seat .who{font-weight:700}
+  .seat .who.guest{color:var(--tea)} .seat .who.bot{color:var(--amber)}
+  .bar{height:8px;background:#efe7d3;border-radius:5px;overflow:hidden;margin:8px 0 4px}
+  .bar > div{height:100%;background:var(--tea);width:0%}
+  .bar.patience > div{background:var(--clay)}
+  .seat .meta{color:var(--muted);font-size:.82rem}
+  .counters{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+  .counter{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff}
+  .counter .n{font-size:1.5rem;font-weight:700;font-variant-numeric:tabular-nums}
+  .counter .t{font-family:system-ui,sans-serif;font-size:.82rem;color:var(--muted);
+    text-transform:uppercase;letter-spacing:.05em}
+  .words{font-size:1.05rem;margin:0 0 14px}
+  .notes li{margin-bottom:6px}
+  footer{color:var(--muted);font-size:.92rem}
+  #loading{position:fixed;inset:0;background:var(--paper);display:flex;flex-direction:column;
+    gap:10px;align-items:center;justify-content:center;z-index:10;text-align:center;padding:20px}
+  #loading .spin{width:34px;height:34px;border-radius:50%;border:4px solid var(--tea-soft);
+    border-top-color:var(--tea);animation:spin 1s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .steam{animation:rise 2.6s ease-in-out infinite}
+  @keyframes rise{0%,100%{opacity:.25}50%{opacity:.75}}
+  @media (prefers-reduced-motion: reduce){
+    .steam,#loading .spin{animation:none}
+  }
+  body.reduced .steam,body.reduced #loading .spin{animation:none}
+  .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);
+    white-space:nowrap}
+</style>
+</head>
+<body>
+<div id="loading" role="status">
+  <div class="spin" aria-hidden="true"></div>
+  <p>Warming the bowl — loading the simulation…</p>
+</div>
+
+<div class="wrap">
+  <header>
+    <h1>Tea Ceremony Protocol</h1>
+    <p class="lede">A ritual handshake as anti-abuse friction: instead of an instant
+      hello, a guest is admitted through a deliberate, slow, multi-step ceremony.
+      Seats are scarce, the water must be in its temperature window, whisking costs
+      compute, and the bowl is turned before it is presented.</p>
+    <p><span class="sim-label">In-browser simulation</span></p>
+    <p class="respect">This is a simulation only — not a security product, and not a
+      depiction of any real ceremony. The shape is borrowed respectfully (host and
+      guest, warming, whisking, turning the bowl) as a design metaphor for admission
+      friction. Everything below runs locally in your browser; nothing is sent anywhere.</p>
+  </header>
+
+  <section class="card" aria-labelledby="controls-h">
+    <h2 id="controls-h">Controls</h2>
+    <div class="controls">
+      <div class="ctl">
+        <span class="ctl-label" id="scenario-label">Arrivals</span>
+        <div class="seg" role="group" aria-labelledby="scenario-label">
+          <button type="button" id="sc-normal" aria-pressed="true">Guest queue</button>
+          <button type="button" id="sc-flood" aria-pressed="false">Bot flood</button>
+        </div>
+      </div>
+      <div class="ctl">
+        <span class="ctl-label" id="policy-label">Admission policy</span>
+        <div class="seg" role="group" aria-labelledby="policy-label">
+          <button type="button" id="pol-ceremony" aria-pressed="true">Ceremony</button>
+          <button type="button" id="pol-instant" aria-pressed="false">Instant</button>
+          <button type="button" id="pol-pow" aria-pressed="false">Proof-of-work</button>
+        </div>
+      </div>
+      <div class="ctl">
+        <span class="ctl-label" id="speed-label">Speed</span>
+        <div class="seg" role="group" aria-labelledby="speed-label">
+          <button type="button" id="sp-half" aria-pressed="false">½×</button>
+          <button type="button" id="sp-one" aria-pressed="true">1×</button>
+          <button type="button" id="sp-two" aria-pressed="false">2×</button>
+        </div>
+      </div>
+      <div class="ctl">
+        <span class="ctl-label">Run</span>
+        <button type="button" class="action" id="btn-pause">Pause</button>
+        <button type="button" class="action" id="btn-reset">Reset</button>
+      </div>
+      <label class="check" for="chk-motion">
+        <input type="checkbox" id="chk-motion"> Reduce motion
+      </label>
+    </div>
+    <p class="keys">Keyboard: <kbd>1</kbd> ceremony, <kbd>2</kbd> instant,
+      <kbd>3</kbd> proof-of-work, <kbd>F</kbd> toggle bot flood,
+      <kbd>P</kbd> pause, <kbd>R</kbd> reset. All controls are also reachable with
+      <kbd>Tab</kbd>. Changing arrivals or policy resets the counters so policies
+      compare on the same footing.</p>
+  </section>
+
+  <section class="card" aria-labelledby="scene-h">
+    <h2 id="scene-h">The ceremony, seat by seat</h2>
+    <div class="scene-grid">
+      <div>
+        <svg class="scene" viewBox="0 0 640 360" role="img"
+             aria-label="Abstract scene: a host and a guest seated at a low table with a tea bowl and whisk between them.">
+          <!-- floor / mat -->
+          <rect x="40" y="292" width="560" height="14" rx="7" fill="#e4d7ba"></rect>
+          <!-- host figure (abstract) -->
+          <g id="host-figure">
+            <circle cx="150" cy="128" r="30" fill="#2e5e4e"></circle>
+            <path d="M108 292 L122 176 Q150 158 178 176 L192 292 Z" fill="#3c7260"></path>
+          </g>
+          <text x="150" y="332" text-anchor="middle" font-family="system-ui,sans-serif"
+                font-size="15" font-weight="700" fill="#2e5e4e">HOST</text>
+          <!-- guest figure (abstract) -->
+          <g id="guest-figure">
+            <circle cx="490" cy="128" r="30" fill="#b4663a"></circle>
+            <path d="M448 292 L462 176 Q490 158 518 176 L532 292 Z" fill="#c97f52"></path>
+          </g>
+          <text x="490" y="332" text-anchor="middle" font-family="system-ui,sans-serif"
+                font-size="15" font-weight="700" fill="#b4663a" id="guest-label">GUEST</text>
+          <!-- table -->
+          <rect x="222" y="252" width="196" height="14" rx="6" fill="#8a6b48"></rect>
+          <rect x="244" y="266" width="12" height="26" fill="#8a6b48"></rect>
+          <rect x="384" y="266" width="12" height="26" fill="#8a6b48"></rect>
+          <!-- kettle -->
+          <g id="kettle">
+            <path d="M238 252 L246 216 Q262 204 278 216 L286 252 Z" fill="#5d6a60"></path>
+            <path d="M286 228 L306 216 L308 226 L288 238 Z" fill="#5d6a60"></path>
+            <path class="steam" d="M262 198 q-6 -14 0 -26 q6 -12 0 -24" fill="none"
+                  stroke="#9db8a9" stroke-width="4" stroke-linecap="round"></path>
+          </g>
+          <!-- bowl + whisk (moves when presented) -->
+          <g id="bowl-group">
+            <path class="steam" id="bowl-steam" d="M320 168 q-6 -14 0 -26 q6 -12 0 -24"
+                  fill="none" stroke="#9db8a9" stroke-width="4" stroke-linecap="round"></path>
+            <g id="whisk">
+              <rect x="344" y="128" width="7" height="52" rx="3" fill="#c9a86a"
+                    transform="rotate(18 347 154)"></rect>
+              <path d="M330 196 L356 176 M338 202 L360 180 M348 204 L364 184"
+                    stroke="#c9a86a" stroke-width="4" stroke-linecap="round"></path>
+            </g>
+            <path d="M282 208 Q286 248 320 250 Q354 248 358 208 Z" fill="#37473f"></path>
+            <ellipse cx="320" cy="208" rx="38" ry="8" fill="#7fae8d"></ellipse>
+            <g id="bowl-mark">
+              <circle cx="320" cy="228" r="6" fill="#f3e0d2"></circle>
+            </g>
+            <rect x="302" y="250" width="36" height="5" rx="2" fill="#37473f"></rect>
+          </g>
+          <text x="320" y="96" text-anchor="middle" font-family="Georgia,serif"
+                font-size="19" fill="#26312a" id="scene-step">Waiting for a guest</text>
+        </svg>
+        <p class="status-words" id="status-words" aria-live="polite">
+          The host is ready. Guests will take their seats shortly.</p>
+        <div class="gauge">
+          <span class="gauge-label" id="gauge-label">Water temperature (illustrative)</span>
+          <div class="gauge-track" role="img" aria-labelledby="gauge-label"
+               aria-describedby="gauge-value">
+            <div class="gauge-window" id="gauge-window"></div>
+            <div class="gauge-needle" id="gauge-needle"></div>
+          </div>
+          <div class="gauge-scale"><span>40°C</span><span id="gauge-value">—</span><span>95°C</span></div>
+        </div>
+      </div>
+      <div>
+        <ol class="steps" id="steps-list"></ol>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="queue-h">
+    <h2 id="queue-h">Queue and seats</h2>
+    <p class="words" id="queue-words">No one is waiting yet.</p>
+    <div class="queue-chips" id="queue-chips" aria-hidden="true"></div>
+    <p class="legend"><span class="chip guest"></span>guest
+      <span class="chip bot"></span>bot — first in queue is leftmost.
+      Six seats are shown so the scene stays legible; the model in
+      <em>CONTRACT.md</em> uses twenty-four.</p>
+    <div class="seats" id="seats" style="margin-top:14px"></div>
+  </section>
+
+  <section class="card" aria-labelledby="counters-h">
+    <h2 id="counters-h">Counters, in words</h2>
+    <p class="words" id="counter-words">Counting from a fresh start…</p>
+    <div class="counters" id="counters"></div>
+  </section>
+
+  <section class="card" aria-labelledby="honest-h">
+    <h2 id="honest-h">Honest limits</h2>
+    <ul class="notes">
+      <li><strong>Bots here are impatient and precise by construction.</strong> In a bot
+        flood they give up sooner than guests, which is exactly the gap a slow ceremony
+        exploits. Patient bots that wait as long as guests defeat the friction — the
+        ceremony then mostly taxes legitimate guests with latency.</li>
+      <li><strong>Timing precision is not a bot signal here.</strong> Bots hit the
+        temperature window every time; it is jittery guests who miss once and need the
+        host-guided retry. The window costs guests, not bots.</li>
+      <li><strong>Proof-of-work favours fast hardware.</strong> Bots in this simulation
+        compute faster than guests, so proof-of-work admits them quickly while slower
+        guests pay more. Watch the bot counter under each policy.</li>
+      <li><strong>Seats are the real scarcity.</strong> A ceremony occupies a seat for
+        about fifty ticks; an instant hello for one. Under a flood, ceremony seats fill
+        with bots and guests wait — the win, when there is one, is bots abandoning the
+        queue, not bots failing the ritual.</li>
+      <li>Numbers here are illustrative ticks from a small in-browser model, not
+        measurements of any real system. The repository benchmark (Slice B) runs the
+        full model across scenarios and seeds.</li>
+    </ul>
+  </section>
+
+  <footer>
+    <p>Tea Ceremony Protocol — crazy slate 8. In-browser simulation; zero external
+      resources; works offline from a plain file open.</p>
+  </footer>
+</div>
+
+<noscript>
+  <p style="padding:20px">This demo is an in-browser simulation and needs JavaScript
+    to run. The model it illustrates is described in CONTRACT.md in the repository.</p>
+</noscript>
+<script src="tea.js"></script>
+</body>
+</html>
